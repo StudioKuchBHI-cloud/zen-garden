@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <title>Spatial Zen Garden | XR Blocks</title>
+    <title>AR Candlelight | XR Blocks</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
     <link type="text/css" rel="stylesheet" href="https://xrblocks.github.io/css/xr.css" />
     <script>
@@ -31,164 +31,197 @@
       import * as xb from 'xrblocks';
 
       /**
-       * Spatial Zen Garden
-       * A meditative XR experience where users can place glowing lanterns.
+       * Creates a stylized radial gradient for the floor glow.
+       * Uses dreamy, vibrant hues (warm orange to pink to deep purple).
        */
-      class ZenGardenScript extends xb.Script {
+      function createGlowTexture() {
+        const canvas = document.createElement('canvas');
+        canvas.width = 128;
+        canvas.height = 128;
+        const context = canvas.getContext('2d');
+        
+        const gradient = context.createRadialGradient(64, 64, 0, 64, 64, 64);
+        gradient.addColorStop(0, 'rgba(255, 180, 50, 0.9)');   // Intense warm core
+        gradient.addColorStop(0.3, 'rgba(220, 80, 100, 0.6)'); // Stylized pinkish mid-tone
+        gradient.addColorStop(1, 'rgba(80, 20, 100, 0)');      // Fades to dark purple/transparent
+        
+        context.fillStyle = gradient;
+        context.fillRect(0, 0, 128, 128);
+        return new THREE.CanvasTexture(canvas);
+      }
+
+      /**
+       * Creates a linear gradient texture for the wax.
+       * Bright/warm at the top near the flame, fading to cool/dark at the bottom.
+       */
+      function createWaxGradient() {
+        const canvas = document.createElement('canvas');
+        canvas.width = 2;
+        canvas.height = 128;
+        const context = canvas.getContext('2d');
+        
+        const gradient = context.createLinearGradient(0, 0, 0, 128); // Top to bottom
+        gradient.addColorStop(0, '#ffedb3');   // Bright warm yellow top
+        gradient.addColorStop(0.15, '#ffb84d'); // Vibrant orange
+        gradient.addColorStop(0.6, '#c44d70');  // Pinkish mid-tone
+        gradient.addColorStop(1, '#4a2559');   // Deep stylized purple base
+        
+        context.fillStyle = gradient;
+        context.fillRect(0, 0, 2, 128);
+        return new THREE.CanvasTexture(canvas);
+      }
+
+      /**
+       * Creates a gradient texture for the flame.
+       */
+      function createFlameGradient() {
+        const canvas = document.createElement('canvas');
+        canvas.width = 2;
+        canvas.height = 128;
+        const context = canvas.getContext('2d');
+        
+        const gradient = context.createLinearGradient(0, 128, 0, 0); // Bottom to top
+        gradient.addColorStop(0, 'rgba(255, 255, 255, 1.0)'); // White hot base
+        gradient.addColorStop(0.3, 'rgba(255, 200, 50, 0.9)'); // Yellow mid
+        gradient.addColorStop(0.7, 'rgba(255, 80, 100, 0.4)'); // Pinkish tip
+        gradient.addColorStop(1, 'rgba(255, 0, 0, 0.0)');      // Fades out
+        
+        context.fillStyle = gradient;
+        context.fillRect(0, 0, 2, 128);
+        return new THREE.CanvasTexture(canvas);
+      }
+
+      /**
+       * Stylized AR Candlelight Experience
+       */
+      class CandleLightScript extends xb.Script {
         constructor() {
           super();
-          this.lanterns = [];
-          this.isNight = false;
+          this.candles = [];
           this.clock = new THREE.Clock();
           
-          // Materials
-          this.dayColor = new THREE.Color(0x87ceeb);
-          this.nightColor = new THREE.Color(0x050510);
+          // Pre-generate textures for performance
+          this.glowTexture = createGlowTexture();
+          this.waxTexture = createWaxGradient();
+          this.flameTexture = createFlameGradient();
         }
 
         init() {
-          // 1. Lighting
-          this.hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 3);
-          this.add(this.hemiLight);
-
-          this.dirLight = new THREE.DirectionalLight(0xffffff, 2);
-          this.dirLight.position.set(5, 10, 5);
-          this.add(this.dirLight);
-
-          // 2. Environment - A simple Zen platform
-          const groundGeo = new THREE.CircleGeometry(4, 32);
-          const groundMat = new THREE.MeshStandardMaterial({ 
-            color: 0x222222, 
-            roughness: 0.8,
-            metalness: 0.2 
-          });
-          this.ground = new THREE.Mesh(groundGeo, groundMat);
-          this.ground.rotation.x = -Math.PI / 2;
-          this.ground.position.y = 0;
-          this.add(this.ground);
-
-          // 3. Spatial UI
-          this.createUI();
-
-          // Initialize Reticles for interaction
-          xb.core.input.addReticles();
+          // Minimal ambient light. Using MeshBasicMaterial makes the candles self-illuminating,
+          // but we keep a tiny bit of ambient light just in case.
+          this.add(new THREE.AmbientLight(0x111115, 0.2));
         }
 
-        createUI() {
-          // Container Panel
-          const panel = new xb.SpatialPanel({
-            width: 1.0,
-            height: 0.6,
-            backgroundColor: '#1a1a1acc',
-          });
-          panel.position.set(0, 1.5, -1.2);
-          this.add(panel);
-
-          const grid = panel.addGrid();
-          
-          // Title
-          grid.addRow({weight: 0.4}).addText({
-            text: 'Zen Garden Controls',
-            fontSize: 0.08,
-            fontColor: '#ffffff'
-          });
-
-          const buttons = grid.addRow({weight: 0.6});
-          
-          // Day/Night Toggle
-          const toggleBtn = buttons.addCol({weight: 0.5}).addIconButton({
-            text: 'nights_stay',
-            fontSize: 0.5,
-          });
-          toggleBtn.onTriggered = () => this.toggleTime();
-
-          // Reset Button
-          const resetBtn = buttons.addCol({weight: 0.5}).addIconButton({
-            text: 'refresh',
-            fontSize: 0.5,
-          });
-          resetBtn.onTriggered = () => this.resetGarden();
-
-          this.panel = panel;
-        }
-
-        toggleTime() {
-          this.isNight = !this.isNight;
-          const targetColor = this.isNight ? this.nightColor : this.dayColor;
-          const intensity = this.isNight ? 0.2 : 3;
-          
-          // In a real app we might animate this, but for now we toggle
-          this.hemiLight.intensity = intensity;
-          this.dirLight.visible = !this.isNight;
-          
-          // Background simulation change
-          document.body.style.backgroundColor = this.isNight ? '#050510' : '#87ceeb';
-          
-          console.log(`Time toggled to: ${this.isNight ? 'Night' : 'Day'}`);
-        }
-
-        resetGarden() {
-          this.lanterns.forEach(l => this.remove(l));
-          this.lanterns = [];
-        }
-
-        spawnLantern(position) {
+        /**
+         * Spawns a fully rigged stylized candle.
+         */
+        spawnCandle(position) {
           const group = new THREE.Group();
-          
-          // Lantern Body
-          const geo = new THREE.CylinderGeometry(0.05, 0.05, 0.15, 8);
-          const mat = new THREE.MeshStandardMaterial({
-            color: 0xffaa00,
-            emissive: 0xffaa00,
-            emissiveIntensity: 2,
-            transparent: true,
-            opacity: 0.9
-          });
-          const mesh = new THREE.Mesh(geo, mat);
-          group.add(mesh);
 
-          // Glow Light
-          const light = new THREE.PointLight(0xffaa00, 1, 2);
+          // 1. The Stylized Wax Body
+          // A slight taper makes it look more organic/stylized
+          const waxGeo = new THREE.CylinderGeometry(0.015, 0.022, 0.08, 12);
+          // Using Basic material prevents realistic shadows from ruining the painted gradient look
+          const waxMat = new THREE.MeshBasicMaterial({
+            map: this.waxTexture
+          });
+          const wax = new THREE.Mesh(waxGeo, waxMat);
+          wax.position.y = 0.04; 
+          group.add(wax);
+
+          // 2. The Painted Flame
+          const flameGeo = new THREE.ConeGeometry(0.012, 0.035, 8);
+          const flameMat = new THREE.MeshBasicMaterial({ 
+            map: this.flameTexture,
+            transparent: true,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false
+          });
+          const flame = new THREE.Mesh(flameGeo, flameMat);
+          flame.position.y = 0.09;
+          group.add(flame);
+
+          // 3. Virtual Point Light (Casts a warm pinkish-orange glow on other objects)
+          const light = new THREE.PointLight(0xff7744, 1.5, 1.5);
+          light.position.y = 0.09;
           group.add(light);
 
-          // Set position (slightly above ground)
+          // 4. Stylized Ground Glow
+          const glowGeo = new THREE.PlaneGeometry(0.6, 0.6);
+          const glowMat = new THREE.MeshBasicMaterial({
+            map: this.glowTexture,
+            transparent: true,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            opacity: 0.9
+          });
+          const glow = new THREE.Mesh(glowGeo, glowMat);
+          glow.rotation.x = -Math.PI / 2; 
+          glow.position.y = 0.001;        
+          group.add(glow);
+
+          // Position the entire candle group
           group.position.copy(position);
-          group.position.y += 0.2;
-          
-          // Internal state for floating animation
-          group.userData.baseY = group.position.y;
-          group.userData.offset = Math.random() * Math.PI * 2;
+
+          // Add some random rotation so candles don't look identical
+          group.rotation.y = Math.random() * Math.PI * 2;
+
+          // Store references in userData so we can animate them in the update loop
+          group.userData = {
+            flame: flame,
+            light: light,
+            glow: glow,
+            randomOffset: Math.random() * 100 // Ensures candles don't flicker in sync
+          };
 
           this.add(group);
-          this.lanterns.push(group);
+          this.candles.push(group);
         }
 
         onSelectStart(event) {
-          // Check for intersection with ground
-          const intersections = xb.core.input.intersectObjectByController(event.target, this.ground);
-          if (intersections.length > 0) {
-            this.spawnLantern(intersections[0].point);
+          const controller = event.target;
+          const intersections = xb.core.input.intersectionsForController.get(controller);
+
+          if (intersections && intersections.length > 0) {
+            const hit = intersections[0];
+            this.spawnCandle(hit.point);
+          } else {
+            const fallbackPos = new THREE.Vector3(0, 0, -0.5).applyMatrix4(controller.matrixWorld);
+            this.spawnCandle(fallbackPos);
           }
         }
 
         update() {
-          const elapsedTime = this.clock.getElapsedTime();
+          const t = this.clock.getElapsedTime();
 
-          // Animate lanterns floating
-          this.lanterns.forEach(lantern => {
-            lantern.position.y = lantern.userData.baseY + Math.sin(elapsedTime + lantern.userData.offset) * 0.05;
-            lantern.rotation.y += 0.01;
+          this.candles.forEach(candle => {
+            const data = candle.userData;
+            
+            // Stylized, chaotic flickering math
+            const flicker = Math.sin(t * 10 + data.randomOffset) * 0.12 +
+                            Math.sin(t * 25 + data.randomOffset) * 0.06 + 
+                            0.82;
+
+            // Apply flicker to the light intensity and ground glow
+            data.light.intensity = 1.5 * flicker;
+            data.glow.material.opacity = 0.9 * flicker;
+
+            // Stretch and squish the flame for animation
+            const flameScaleY = 0.9 + 0.25 * flicker;
+            const flameScaleXZ = 1.1 - 0.15 * flicker; // Gets thinner as it gets taller
+            data.flame.scale.set(flameScaleXZ, flameScaleY, flameScaleXZ);
           });
         }
       }
 
       document.addEventListener('DOMContentLoaded', () => {
         const options = new xb.Options();
-        options.enableUI();
-        options.setAppTitle('Zen Garden');
         
-        // Start the engine
-        xb.add(new ZenGardenScript());
+        options.reticles.enabled = true;
+        options.controllers.visualizeRays = true;
+        options.setAppTitle('Stylized AR Candles');
+        
+        xb.add(new CandleLightScript());
         xb.init(options);
       });
     </script>
